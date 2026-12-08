@@ -19,20 +19,20 @@ Allowed release paths:
 - `mcp-servers/`
 - `topic_config.example.json`
 - `.claude/`
-- `.codex/`
+- `.agents/`
 - `tests/`
 - `AGENTS.md`
 - `CLAUDE.md`
 
-Required public skills in both `.claude/skills/` and `.codex/skills/`:
+Required public skills in both `.claude/skills/` and `.agents/skills/`:
 
 - `project-knowledge`
 - `bot-setup`
 - `topic-setup`
 
 `.codex/.sync/` is host-local synchronization state, not a public artifact.
-Remove it before release validation or staging; the sync script fails closed
-while it exists even though Git normally ignores it.
+Git ignores it, and the release checks skip it at the repository root; never
+stage it.
 
 Never use `git add -A` for release staging. Review every staged path.
 
