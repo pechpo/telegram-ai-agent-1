@@ -136,6 +136,19 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ui.engine_invalid": "Invalid engine",
         "ui.engine_not_in_forum": "⚠️ /engine works only in forum topics",
         "ui.engine_write_failed": "Failed to save engine settings",
+        "ui.model_default": "CLI default",
+        "ui.model_picker": (
+            "<b>{engine}</b> · <code>{model}</code>\n\n"
+            "Choose a preset or send <code>/model NAME</code>. "
+            "Availability depends on your CLI and account.\n"
+            "Use /model default to reset. Active tmux sessions will restart."
+        ),
+        "ui.model_invalid": "Invalid model name. Send /model to see the options.",
+        "ui.model_stale": "The engine changed. Open /model again.",
+        "ui.model_busy": "Wait for the current task to finish or use /cancel.",
+        "ui.model_failed": "Could not save the model setting.",
+        "ui.model_restart_failed": "Model saved. Could not restart tmux. Try /kill when idle.",
+        "ui.model_saved": "Saved {model} for {engine}.",
         "ui.tmux_started_engine": "🖥 New tmux session started with {engine}",
         "ui.reply_engine_switched": (
             "↪️ Reply target belongs to {engine}; switching this topic before resume."
@@ -410,6 +423,19 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ui.engine_invalid": "Неизвестный движок",
         "ui.engine_not_in_forum": "⚠️ /engine работает только внутри форум-топиков",
         "ui.engine_write_failed": "Не удалось сохранить настройки движка",
+        "ui.model_default": "По умолчанию в CLI",
+        "ui.model_picker": (
+            "<b>{engine}</b> · <code>{model}</code>\n\n"
+            "Выберите модель или отправьте <code>/model ИМЯ</code>. "
+            "Доступность зависит от CLI и аккаунта.\n"
+            "Для сброса отправьте /model default. Активная сессия tmux перезапустится."
+        ),
+        "ui.model_invalid": "Неверное имя модели. Откройте /model для выбора.",
+        "ui.model_stale": "Движок изменился. Откройте /model заново.",
+        "ui.model_busy": "Дождитесь завершения задачи или используйте /cancel.",
+        "ui.model_failed": "Не удалось сохранить модель.",
+        "ui.model_restart_failed": "Модель сохранена. Сбой tmux. После завершения задачи — /kill.",
+        "ui.model_saved": "Модель {model} сохранена для {engine}.",
         "ui.tmux_started_engine": "🖥 Создана новая tmux-сессия с {engine}",
         "ui.reply_engine_switched": ("↪️ Ответ ведёт в {engine}; переключаю топик перед resume."),
         "ui.stream_mode_picker_caption": (

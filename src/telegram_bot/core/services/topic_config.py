@@ -123,6 +123,7 @@ class TopicConfig:
         # the same second, leaving the cache stale.
         self._last_mtime: int = 0
         self._topics: dict[int, TopicSettings] = {}
+        self._chat_models: dict[str, object] = {}
         self._routing: dict[str, int] = {}
         # Serializes external writes to topic_config.json. Concurrent with the
         # forum_topic handler's own lock — fine, both use atomic os.replace so
@@ -339,7 +340,15 @@ class TopicConfig:
                     logger.warning("Invalid routing value for %r: %r, skipping", key, value)
 
         self._topics = topics
+        chat_models = raw.get("chat_models")
+        self._chat_models = chat_models if isinstance(chat_models, dict) else {}
         self._routing = routing
+
+    def get_chat_model(self, chat_id: int, engine: str) -> str | None:
+        """Non-topic chats have their own namespace, separate from forum IDs."""
+        self._maybe_reload()
+        models = self._chat_models.get(str(chat_id))
+        return _normalize_model(models.get(engine)) if isinstance(models, dict) else None
 
     def get_topic(self, thread_id: int | None) -> TopicSettings:
         """Return settings for a thread_id. Unknown/None returns defaults."""
@@ -408,7 +417,12 @@ class TopicConfig:
         return True
 
     async def _update_topic_fields(
-        self, *, thread_id: int, values: dict[str, object], log_label: str
+        self,
+        *,
+        thread_id: int,
+        values: dict[str, object],
+        log_label: str,
+        section: str = "topics",
     ) -> bool:
         """Persist multiple fields on one topic with one atomic file replace."""
         async with self._write_lock:
@@ -424,9 +438,9 @@ class TopicConfig:
             if not isinstance(data, dict):
                 logger.warning("%s: config top-level not an object", log_label)
                 return False
-            topics = data.setdefault("topics", {})
+            topics = data.setdefault(section, {})
             if not isinstance(topics, dict):
-                logger.warning("%s: topics is not an object", log_label)
+                logger.warning("%s: %s is not an object", log_label, section)
                 return False
 
             key = str(thread_id)
@@ -449,8 +463,37 @@ class TopicConfig:
                 logger.warning("%s: write failed: %s", log_label, exc)
                 return False
 
-        logger.info("Set %s for thread_id=%d", values, thread_id)
+        self._last_mtime = 0
+        logger.info("Set %s for %s id=%d", values, section, thread_id)
         return True
+
+    async def set_model_override(
+        self, chat_id: int, thread_id: int | None, engine: Engine, model: str | None
+    ) -> bool:
+        """Change only the selected engine. None restores the CLI default."""
+        if engine not in _VALID_ENGINES or (
+            model is not None and (not _normalize_model(model) or model.startswith("-"))
+        ):
+            return False
+        if thread_id is None:
+            return await self._update_topic_fields(
+                thread_id=chat_id,
+                section="chat_models",
+                values={engine: model},
+                log_label="set_model_override",
+            )
+        topic = self.get_topic(thread_id)
+        models = topic.models.copy()
+        if model is None:
+            models.pop(engine, None)
+        else:
+            models[engine] = model
+        # A legacy single override must not reappear on reset or leak across /engine.
+        return await self._update_topic_fields(
+            thread_id=thread_id,
+            values={"models": models, "model": None},
+            log_label="set_model_override",
+        )
 
     async def update_stream_mode(self, thread_id: int, mode: StreamMode) -> bool:
         """Persist a new stream_mode for one topic. Returns False on bad input."""

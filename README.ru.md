@@ -397,6 +397,13 @@ Slash commands устроены отдельно: в tmux topics non-bot command
 - `/language`: показать или сменить язык UI, например `/language ru`.
 - `/mode`: только forum topics; выбрать `tmux` или `subprocess`. При
   переключении с `tmux` на `subprocess` активная tmux session останавливается.
+- `/model` показывает текущую настройку и кнопки выбора модели. Команда
+  `/model ИМЯ` задаёт модель вручную, а `/model default` возвращает настройки CLI.
+  Доступность зависит от CLI и аккаунта. Выбор сохраняется для каждого движка
+  в `topic_config.json` в разделе `chat_models` для обычных чатов или в
+  `topics[thread_id].models` для топиков вместо старого поля `model`.
+  Дождитесь завершения задачи. При смене модели tmux перезапускается
+  и возобновляет сессию, если известен её ID.
 - `/engine`: только forum topics; выбрать Claude Code или Codex. Смена engine
   сбрасывает активную session.
 - `/codex_update`: обновить Codex CLI вручную. Команда обходит automatic

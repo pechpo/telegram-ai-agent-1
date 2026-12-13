@@ -115,6 +115,22 @@ def engine_keyboard(current_engine: str | None = None) -> InlineKeyboardMarkup:
     )
 
 
+MODEL_PRESETS = {
+    "claude": ("sonnet", "opus", "haiku"),
+    "codex": ("gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex"),
+}
+
+
+def model_keyboard(engine: str, current: str | None) -> InlineKeyboardMarkup:
+    rows = []
+    for value in (*MODEL_PRESETS[engine], "default"):
+        label = t("ui.model_default") if value == "default" else value
+        if value == (current or "default"):
+            label = f"✓ {label}"
+        rows.append([InlineKeyboardButton(text=label, callback_data=f"model:{engine}:{value}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def resume_keyboard(
     entries: tuple[SessionEntry, ...] | list[SessionEntry],
     *,

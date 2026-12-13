@@ -14,17 +14,19 @@ from pathlib import Path
 from aiogram import F, Router
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import Command, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
 from aiogram.types.inaccessible_message import InaccessibleMessage
 
 from telegram_bot.core.handlers.forward import ForwardBatcher
 from telegram_bot.core.keyboards import (
+    MODEL_PRESETS,
     RESUME_PAGE_SIZE,
     _format_age,
     _format_size,
     engine_keyboard,
     exec_mode_keyboard,
+    model_keyboard,
     resume_keyboard,
     stream_mode_keyboard,
     topic_keyboard,
@@ -49,6 +51,7 @@ from telegram_bot.core.services.topic_config import (
     _VALID_STREAM_MODES,
     Engine,
     TopicConfig,
+    _normalize_model,
 )
 from telegram_bot.core.services.topic_runtime import BotDefaults, resolve_topic_runtime_config
 from telegram_bot.core.types import ChannelKey, channel_key
@@ -795,6 +798,129 @@ async def on_exec_mode_click(
     except Exception:
         logger.debug("Failed to refresh exec_mode picker", exc_info=True)
     await callback.answer(t("ui.exec_mode_changed", mode=_exec_mode_label(new_mode)))
+
+
+def _model_selection(
+    key: ChannelKey, topic_config: TopicConfig, session_manager: SessionManager
+) -> tuple[Engine, str | None]:
+    chat_id, thread_id = key
+    if thread_id is None:
+        engine: Engine = "codex" if session_manager.chat_engine(key) == "codex" else "claude"
+        return engine, topic_config.get_chat_model(chat_id, engine)
+    topic = topic_config.get_topic(thread_id)
+    return topic.engine, topic.models.get(topic.engine, topic.model)
+
+
+def _model_caption(engine: Engine, model: str | None) -> str:
+    return t(
+        "ui.model_picker",
+        engine=engine_display_name(engine),
+        model=html.escape(model or t("ui.model_default")),
+    )
+
+
+async def _change_model(
+    key: ChannelKey,
+    engine: Engine,
+    current: str | None,
+    model: str | None,
+    topic_config: TopicConfig,
+    tmux_manager: TmuxManager,
+    message_queue: MessageQueue,
+    session_manager: SessionManager,
+) -> str | None:
+    """Return a localized error on failure, or None when the selection is applied."""
+    if tmux_manager.is_processing(key) or message_queue.is_busy(key):
+        return t("ui.model_busy")
+    active = tmux_manager.is_active(key)
+    if active:
+        provider, live_model = tmux_manager.get_provider_model(key)
+        if provider != engine:
+            return t("ui.model_stale")
+        active = live_model != model
+    if current != model and not await topic_config.set_model_override(*key, engine, model):
+        return t("ui.model_failed")
+    if active:
+        try:
+            if not await tmux_manager.recycle(key, session_manager, model_change=(engine, model)):
+                return t("ui.model_restart_failed")
+        except Exception:
+            logger.exception("Could not restart tmux after model change for %s", key)
+            return t("ui.model_restart_failed")
+    return None
+
+
+@router.message(Command("model"))
+async def handle_model_command(
+    message: Message,
+    command: CommandObject,
+    topic_config: TopicConfig,
+    tmux_manager: TmuxManager,
+    message_queue: MessageQueue,
+    session_manager: SessionManager,
+) -> None:
+    key = channel_key(message)
+    engine, current = _model_selection(key, topic_config, session_manager)
+    value = (command.args or "").strip()
+    if not value:
+        await message.answer(
+            _model_caption(engine, current),
+            reply_markup=model_keyboard(engine, current),
+            parse_mode="HTML",
+        )
+        return
+    if not _normalize_model(value) or value.startswith("-"):
+        await message.answer(t("ui.model_invalid"))
+        return
+    model = None if value.lower() == "default" else value
+    error = await _change_model(
+        key, engine, current, model, topic_config, tmux_manager, message_queue, session_manager
+    )
+    await message.answer(
+        error
+        or t(
+            "ui.model_saved",
+            engine=engine_display_name(engine),
+            model=model or t("ui.model_default"),
+        )
+    )
+
+
+@router.callback_query(F.data.startswith("model:"))
+async def on_model_click(
+    callback: CallbackQuery,
+    topic_config: TopicConfig,
+    tmux_manager: TmuxManager,
+    message_queue: MessageQueue,
+    session_manager: SessionManager,
+) -> None:
+    message = callback.message
+    if not callback.data or message is None or isinstance(message, InaccessibleMessage):
+        await callback.answer()
+        return
+    key = channel_key(message)
+    engine, current = _model_selection(key, topic_config, session_manager)
+    requested, _, value = callback.data.split(":", 1)[1].partition(":")
+    if requested != engine:
+        await callback.answer(t("ui.model_stale"), show_alert=True)
+        return
+    if value not in (*MODEL_PRESETS[engine], "default"):
+        await callback.answer(t("ui.model_invalid"), show_alert=True)
+        return
+    model = None if value == "default" else value
+    await callback.answer()
+    error = await _change_model(
+        key, engine, current, model, topic_config, tmux_manager, message_queue, session_manager
+    )
+    if error:
+        await message.answer(error)
+        return
+    with contextlib.suppress(TelegramBadRequest):
+        await message.edit_text(
+            _model_caption(engine, model),
+            reply_markup=model_keyboard(engine, model),
+            parse_mode="HTML",
+        )
 
 
 @router.message(Command("engine"))

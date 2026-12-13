@@ -283,7 +283,7 @@ class SessionManager:
         session and should not be overwritten.
         """
         thread_id = channel_key[1]
-        if self._topic_config is None or thread_id is None:
+        if self._topic_config is None:
             return
         # A locked session means a stream is in flight — mutating engine/model/
         # cwd mid-stream corrupts retry and session-save logic. The next prompt
@@ -291,6 +291,9 @@ class SessionManager:
         if session.lock.locked():
             return
 
+        if thread_id is None:
+            session.model = self._topic_config.get_chat_model(channel_key[0], session.engine)
+            return
         topic = self._topic_config.get_topic(thread_id)
         runtime = resolve_topic_runtime_config(
             topic,
@@ -304,6 +307,11 @@ class SessionManager:
         session.mcp_config = runtime.mcp_config or ""
         session.engine = choose_available_engine(runtime.engine) or runtime.engine
         session.model = runtime.model
+
+    def chat_engine(self, channel_key: ChannelKey) -> str:
+        """Use the same CLI fallback as send_stream for non-topic chats."""
+        preferred = self._get_session(channel_key).engine
+        return choose_available_engine(preferred) or preferred
 
     def _get_session(self, channel_key: ChannelKey) -> SessionData:
         if channel_key not in self._sessions:
@@ -1100,6 +1108,10 @@ class SessionManager:
                 )
                 session.engine = available_engine
                 session.model = None
+                if self._topic_config is not None and thread_id is None:
+                    session.model = self._topic_config.get_chat_model(
+                        channel_key[0], available_engine
+                    )
                 if self._topic_config is not None and thread_id is not None:
                     update_engine_model = getattr(self._topic_config, "update_engine_model", None)
                     if update_engine_model is not None:

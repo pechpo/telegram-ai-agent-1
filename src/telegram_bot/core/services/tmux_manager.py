@@ -2969,7 +2969,13 @@ class TmuxManager:
         async with self._get_channel_lock(channel_key):
             await self._kill_session_unlocked(channel_key)
 
-    async def recycle(self, channel_key: ChannelKey, session_manager: object) -> bool:
+    async def recycle(
+        self,
+        channel_key: ChannelKey,
+        session_manager: object,
+        *,
+        model_change: tuple[Engine, str | None] | None = None,
+    ) -> bool:
         """Restart the current tmux runtime and clean its MCP processes.
 
         Unlike `/new`, this does not intentionally reset conversation state.
@@ -2981,6 +2987,10 @@ class TmuxManager:
             state = self._sessions.get(channel_key)
             if not state:
                 return False
+            if model_change and (
+                state.provider != model_change[0] or self.is_processing(channel_key)
+            ):
+                return False
             self._ensure_state_store_writable()
             original = replace(state)
             await self.close_buffer(channel_key)
@@ -2990,6 +3000,8 @@ class TmuxManager:
                 await self._wait_for_tail_exit(channel_key)
 
             candidate = replace(state)
+            if model_change:
+                candidate.model = model_change[1]
             candidate.base_mcp_config = self._effective_base_mcp_config(
                 channel_key=channel_key,
                 base_mcp_config=candidate.base_mcp_config or candidate.mcp_config,
