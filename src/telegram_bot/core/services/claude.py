@@ -8,7 +8,6 @@ import contextlib
 import json
 import logging
 import os
-import re
 import signal
 import time
 import uuid
@@ -57,6 +56,7 @@ from telegram_bot.core.services.providers import (
     claude_binary,
     codex_process_env,
 )
+from telegram_bot.core.services.topic_config import _normalize_model
 from telegram_bot.core.services.topic_runtime import BotDefaults, resolve_topic_runtime_config
 from telegram_bot.core.types import ChannelKey
 
@@ -90,14 +90,6 @@ __all__ = [
 ]
 
 _POLL_SEC = 30.0  # readline poll interval for inactivity check (not user-facing)
-_MODEL_OVERRIDE_RE = re.compile(r"^[A-Za-z0-9._:-]{1,80}$")
-
-
-def _valid_model_override(model: object) -> str | None:
-    if not isinstance(model, str):
-        return None
-    normalized = model.strip()
-    return normalized if _MODEL_OVERRIDE_RE.fullmatch(normalized) else None
 
 
 @dataclass
@@ -1437,7 +1429,7 @@ class SessionManager:
             session_id = value.get("session_id")
             ch_str = value.get("channel_key")
             provider = value.get("provider", "claude")
-            model = _valid_model_override(value.get("model"))
+            model = _normalize_model(value.get("model"))
             raw_exec_mode = value.get("exec_mode")
             exec_mode = raw_exec_mode if raw_exec_mode in {"subprocess", "tmux"} else None
             if not isinstance(session_id, str):

@@ -45,6 +45,11 @@ def _use_codex_bot_home() -> bool:
     )
 
 
+def codex_home_path() -> Path:
+    """Service user's Codex home, shared by the CLI and its model picker."""
+    return _CODEX_BOT_HOME if _use_codex_bot_home() else _CODEX_HOME
+
+
 def _is_safe_owned_executable(path: Path) -> bool:
     """Return whether *path* is an executable owned only by the service user."""
     try:
@@ -664,7 +669,7 @@ class CodexAdapter:
     def build_tui_start(
         self, *, cwd: str, model: str | None = None, mcp_config: str | None = None
     ) -> list[str]:
-        codex_home = _CODEX_BOT_HOME if _use_codex_bot_home() else _CODEX_HOME
+        codex_home = codex_home_path()
         inherited_servers = discover_codex_mcp_server_names(cwd, codex_home=codex_home)
         cmd = [
             *_codex_tui_prefix(),
@@ -690,7 +695,7 @@ class CodexAdapter:
         model: str | None = None,
         mcp_config: str | None = None,
     ) -> list[str]:
-        codex_home = _CODEX_BOT_HOME if _use_codex_bot_home() else _CODEX_HOME
+        codex_home = codex_home_path()
         inherited_servers = discover_codex_mcp_server_names(cwd, codex_home=codex_home)
         cmd = [
             *_codex_tui_prefix(),

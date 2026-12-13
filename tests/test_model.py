@@ -4,11 +4,14 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from aiogram.filters import CommandObject
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 
 from telegram_bot.core.config import Settings
 from telegram_bot.core.handlers import commands
 from telegram_bot.core.services.bot_commands import build_bot_commands
 from telegram_bot.core.services.claude import SessionManager
+from telegram_bot.core.services.model_catalog import ModelCatalog
 from telegram_bot.core.services.tmux_manager import TmuxManager
 from telegram_bot.core.services.tmux_state import TmuxSessionState
 from telegram_bot.core.services.topic_config import TopicConfig
@@ -43,7 +46,141 @@ async def send(message, args, runtime):
     await commands.handle_model_command(message, command, *runtime)
 
 
-async def test_picker_and_callback(runtime):
+@pytest.fixture
+def codex_home(tmp_path, monkeypatch):
+    home = tmp_path / ".codex-bot"
+    home.mkdir()
+    monkeypatch.setattr("telegram_bot.core.services.providers._CODEX_BOT_HOME", home)
+    monkeypatch.setattr("telegram_bot.core.services.providers._CODEX_HOME", tmp_path / ".codex")
+    monkeypatch.delenv("TELEGRAM_CODEX_SHARED_HOME", raising=False)
+    return home
+
+
+@pytest.fixture
+async def gateway(codex_home):
+    requests = []
+    rows = [{"id": "vendor/model-" + str(i)} for i in range(10)]
+
+    async def models(request):
+        requests.append((request.path, request.headers.get("Authorization")))
+        return web.json_response({"data": rows})
+
+    app = web.Application()
+    app.router.add_get("/v1/models", models)
+    async with TestServer(app) as server:
+        (codex_home / "config.toml").write_text(
+            'model_provider = "gateway"\n[model_providers.gateway]\n'
+            f'base_url = "{server.make_url("/v1/")}"\nrequires_openai_auth = true\n'
+        )
+        (codex_home / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": "test-key"}))
+        yield ModelCatalog(), rows, requests
+
+
+async def test_gateway_cache_and_refresh(gateway):
+    catalog, rows, requests = gateway
+    rows.extend([rows[0], {}, None, {"id": "--help"}, {"id": "bad name"}, {"id": "default"}])
+    assert (await catalog.choices("claude")).source == "presets"
+    assert not requests
+    one, two = await asyncio.gather(catalog.choices("codex"), catalog.choices("codex"))
+    assert one == two
+    assert one.source == "gateway"
+    assert len(one.ids) == 10
+    assert requests == [("/v1/models", "Bearer test-key")]
+    rows.clear()
+    stale = await catalog.choices("codex", refresh=True)
+    assert not stale.ids and stale.source == "unavailable"
+    rows.append({"id": "new-model"})
+    assert (await catalog.choices("codex", refresh=True)).ids == ("new-model",)
+
+
+async def test_gateway_picker(runtime, gateway):
+    catalog, rows, requests = gateway
+    message = chat()
+    long_id = "vendor/" + "m" * 70
+    rows[-1] = {"id": long_id}
+    await commands.handle_model_command(message, CommandObject(command="model"), *runtime, catalog)
+    first = message.answer.await_args.kwargs["reply_markup"].inline_keyboard
+    assert first[0][0].text == "vendor/model-0"
+
+    async def click(button):
+        query = MagicMock(message=message, data=button.callback_data, answer=AsyncMock())
+        await commands.on_model_click(query, *runtime, catalog)
+        return query
+
+    await click(first[-3][-1])
+    second = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+    assert second[1][0].text == long_id
+    assert len(second[1][0].callback_data.encode()) <= 64
+    rows.reverse()
+    await click(second[-1][0])
+    assert len(requests) == 2
+    assert runtime[0].get_topic(42).model == "legacy"
+    await click(second[1][0])
+    assert runtime[0].get_topic(42).models["codex"] == long_id
+    rows.pop(0)
+    await click(first[-1][0])
+    stale = await click(second[1][0])
+    assert stale.answer.await_args.kwargs["show_alert"]
+    assert runtime[0].get_topic(42).models["codex"] == long_id
+
+
+@pytest.mark.parametrize("status", [200, 302, 401, 500])
+async def test_gateway_errors_are_redacted(status, caplog, codex_home):
+    paths = []
+
+    async def error(request):
+        paths.append(request.path)
+        return web.Response(status=status, text="private-error", headers={"Location": "/other"})
+
+    app = web.Application()
+    app.router.add_get("/{path:.*}", error)
+    async with TestServer(app) as server:
+        (codex_home / "config.toml").write_text(
+            'model_provider = "gateway"\n[model_providers.gateway]\n'
+            f'base_url = "{server.make_url("/")}"\n'
+            'experimental_bearer_token = "fake-private-token"\n'
+        )
+        assert (await ModelCatalog().choices("codex")).source == "unavailable"
+        assert paths == ["/v1/models"]
+        assert "fake-private-token" not in caplog.text
+        assert "private-error" not in caplog.text
+
+
+async def test_active_profile_and_shared_home(gateway, codex_home, monkeypatch):
+    catalog, _, requests = gateway
+    shared = codex_home.parent / ".codex"
+    shared.mkdir()
+    base = (codex_home / "config.toml").read_text().split("base_url = ")[1].splitlines()[0]
+    (shared / "config.toml").write_text(
+        'profile = "work"\nmodel_provider = "other"\n[profiles.work]\n'
+        'model_provider = "gateway"\n[model_providers.gateway]\n'
+        f'base_url = {base}\nenv_key = "TEST_GATEWAY_KEY"\n'
+    )
+    monkeypatch.setenv("TELEGRAM_CODEX_SHARED_HOME", "1")
+    monkeypatch.setenv("TEST_GATEWAY_KEY", "shared-key")
+    assert (await catalog.choices("codex")).source == "gateway"
+    assert requests == [("/v1/models", "Bearer shared-key")]
+
+
+async def test_each_command_queries_and_failure_drops_old_buttons(runtime, gateway):
+    catalog, rows, requests = gateway
+    message = chat()
+    for expected in ["first", "second", None]:
+        rows[:] = [{"id": expected}] if expected else []
+        await commands.handle_model_command(
+            message, CommandObject(command="model"), *runtime, catalog
+        )
+        markup = message.answer.await_args.kwargs["reply_markup"]
+        labels = [button.text for row in markup.inline_keyboard for button in row]
+        if expected:
+            assert labels[0] == expected
+        else:
+            assert len(labels) == 2  # default + retry
+            assert "second" not in labels
+    assert len(requests) == 3
+
+
+async def test_picker_and_callback(runtime, gateway):
     assert route_slash_command("/model opus") == "bot"
     assert route_slash_command("/compact") == "tui"
     assert "model" in {item.command for item in build_bot_commands("en")}
@@ -86,7 +223,7 @@ async def test_invalid_name(runtime, value):
 
 
 @pytest.mark.parametrize("data", ["model:claude:opus", "model:codex:unknown"])
-async def test_stale_or_forged_callback(runtime, data):
+async def test_stale_or_forged_callback(runtime, data, codex_home):
     callback = MagicMock(message=chat(), data=data, answer=AsyncMock())
     await commands.on_model_click(callback, *runtime)
     assert callback.answer.await_args.kwargs["show_alert"]

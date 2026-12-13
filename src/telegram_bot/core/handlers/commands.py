@@ -20,13 +20,14 @@ from aiogram.types.inaccessible_message import InaccessibleMessage
 
 from telegram_bot.core.handlers.forward import ForwardBatcher
 from telegram_bot.core.keyboards import (
-    MODEL_PRESETS,
+    MODEL_PAGE_SIZE,
     RESUME_PAGE_SIZE,
     _format_age,
     _format_size,
     engine_keyboard,
     exec_mode_keyboard,
     model_keyboard,
+    model_token,
     resume_keyboard,
     stream_mode_keyboard,
     topic_keyboard,
@@ -35,6 +36,7 @@ from telegram_bot.core.messages import reset_lang_cache, t
 from telegram_bot.core.services.claude import SessionManager
 from telegram_bot.core.services.codex_update import CodexUpdateResult, CodexUpdateService
 from telegram_bot.core.services.message_queue import MessageQueue
+from telegram_bot.core.services.model_catalog import ModelCatalog, ModelList
 from telegram_bot.core.services.picker_store import PickerState, PickerStore
 from telegram_bot.core.services.providers import engine_display_name
 from telegram_bot.core.services.resume_listing import (
@@ -811,12 +813,15 @@ def _model_selection(
     return topic.engine, topic.models.get(topic.engine, topic.model)
 
 
-def _model_caption(engine: Engine, model: str | None) -> str:
-    return t(
+def _model_caption(engine: Engine, model: str | None, choices: ModelList) -> str:
+    caption = t(
         "ui.model_picker",
         engine=engine_display_name(engine),
         model=html.escape(model or t("ui.model_default")),
     )
+    if choices.source != "presets":
+        caption += "\n\n" + t(f"ui.model_{choices.source}", count=len(choices.ids))
+    return caption
 
 
 async def _change_model(
@@ -858,14 +863,17 @@ async def handle_model_command(
     tmux_manager: TmuxManager,
     message_queue: MessageQueue,
     session_manager: SessionManager,
+    model_catalog: ModelCatalog | None = None,
 ) -> None:
     key = channel_key(message)
     engine, current = _model_selection(key, topic_config, session_manager)
     value = (command.args or "").strip()
     if not value:
+        choices = await (model_catalog or ModelCatalog()).choices(engine, refresh=True)
+        page = choices.ids.index(current) // MODEL_PAGE_SIZE if current in choices.ids else 0
         await message.answer(
-            _model_caption(engine, current),
-            reply_markup=model_keyboard(engine, current),
+            _model_caption(engine, current, choices),
+            reply_markup=model_keyboard(engine, current, choices, page),
             parse_mode="HTML",
         )
         return
@@ -893,32 +901,50 @@ async def on_model_click(
     tmux_manager: TmuxManager,
     message_queue: MessageQueue,
     session_manager: SessionManager,
+    model_catalog: ModelCatalog | None = None,
 ) -> None:
     message = callback.message
     if not callback.data or message is None or isinstance(message, InaccessibleMessage):
         await callback.answer()
         return
     key = channel_key(message)
-    engine, current = _model_selection(key, topic_config, session_manager)
     requested, _, value = callback.data.split(":", 1)[1].partition(":")
+    if requested not in _VALID_ENGINES:
+        await callback.answer(t("ui.model_invalid"), show_alert=True)
+        return
+    choices = await (model_catalog or ModelCatalog()).choices(requested, refresh=value == "refresh")
+    # Read the active engine again after any network wait.
+    engine, current = _model_selection(key, topic_config, session_manager)
     if requested != engine:
         await callback.answer(t("ui.model_stale"), show_alert=True)
         return
-    if value not in (*MODEL_PRESETS[engine], "default"):
-        await callback.answer(t("ui.model_invalid"), show_alert=True)
-        return
-    model = None if value == "default" else value
-    await callback.answer()
-    error = await _change_model(
-        key, engine, current, model, topic_config, tmux_manager, message_queue, session_manager
-    )
-    if error:
-        await message.answer(error)
-        return
+    page = 0
+    model = current
+    if value == "refresh":
+        await callback.answer()
+    elif value.startswith("page:") and value[5:].isdecimal() and len(value) <= 12:
+        page = int(value[5:])
+        await callback.answer()
+    else:
+        if value == "default":
+            model = None
+        else:
+            model = next((name for name in choices.ids if model_token(name) == value), None)
+            if model is None:
+                await callback.answer(t("ui.model_invalid"), show_alert=True)
+                return
+            page = choices.ids.index(model) // MODEL_PAGE_SIZE
+        await callback.answer()
+        error = await _change_model(
+            key, engine, current, model, topic_config, tmux_manager, message_queue, session_manager
+        )
+        if error:
+            await message.answer(error)
+            return
     with contextlib.suppress(TelegramBadRequest):
         await message.edit_text(
-            _model_caption(engine, model),
-            reply_markup=model_keyboard(engine, model),
+            _model_caption(engine, model, choices),
+            reply_markup=model_keyboard(engine, model, choices, page),
             parse_mode="HTML",
         )
 

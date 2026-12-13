@@ -393,13 +393,16 @@ still exists as a legacy alias, but `/clear` is the command shown in the menu.
 - `/language`: show or switch UI language, for example `/language ru`.
 - `/mode`: forum topics only; choose `tmux` or `subprocess`. Switching from
   `tmux` to `subprocess` stops the active tmux session.
-- `/model` shows the configured model and preset buttons. Send `/model NAME`
-  for a custom ID or `/model default` to remove the override. Presets are
-  suggestions. Your CLI and account determine availability. Choices persist
+- `/model` shows the configured model and selection buttons. Send `/model NAME`
+  for a custom ID or `/model default` to remove the override. Choices persist
   per engine in `topic_config.json` under `chat_models` for ordinary chats
   or `topics[thread_id].models` for forum topics, replacing the legacy
   `model` field. Wait for running tasks to finish. An idle tmux session
   restarts and resumes when its session ID is known.
+  In Codex chats, each `/model` queries the active provider's OpenAI-compatible
+  model list using the bot's existing Codex home and API credentials. Tap a
+  model to select it. If the query fails, tap **Refresh models** to retry.
+  Some gateway models may not support Codex. Claude keeps its preset buttons.
 - `/engine`: forum topics only; choose Claude Code or Codex. Changing engine
   resets the active session.
 - `/codex_update`: update Codex CLI manually. It bypasses the automatic

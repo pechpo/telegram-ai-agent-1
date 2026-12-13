@@ -139,10 +139,13 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ui.model_default": "CLI default",
         "ui.model_picker": (
             "<b>{engine}</b> · <code>{model}</code>\n\n"
-            "Choose a preset or send <code>/model NAME</code>. "
+            "Choose a model or send <code>/model NAME</code>. "
             "Availability depends on your CLI and account.\n"
             "Use /model default to reset. Active tmux sessions will restart."
         ),
+        "ui.model_refresh": "↻ Refresh models",
+        "ui.model_gateway": "Gateway models · {count}",
+        "ui.model_unavailable": "Could not load the model list. Tap Refresh models to retry.",
         "ui.model_invalid": "Invalid model name. Send /model to see the options.",
         "ui.model_stale": "The engine changed. Open /model again.",
         "ui.model_busy": "Wait for the current task to finish or use /cancel.",
@@ -430,6 +433,9 @@ MESSAGES: dict[str, dict[str, str]] = {
             "Доступность зависит от CLI и аккаунта.\n"
             "Для сброса отправьте /model default. Активная сессия tmux перезапустится."
         ),
+        "ui.model_refresh": "↻ Обновить список",
+        "ui.model_gateway": "Модели шлюза · {count}",
+        "ui.model_unavailable": "Не удалось получить модели. Нажмите «Обновить список».",
         "ui.model_invalid": "Неверное имя модели. Откройте /model для выбора.",
         "ui.model_stale": "Движок изменился. Откройте /model заново.",
         "ui.model_busy": "Дождитесь завершения задачи или используйте /cancel.",

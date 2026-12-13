@@ -36,6 +36,7 @@ from telegram_bot.core.services.bot_commands import setup_bot_commands
 from telegram_bot.core.services.claude import SessionManager
 from telegram_bot.core.services.codex_update import CodexUpdateService
 from telegram_bot.core.services.message_queue import MessageQueue
+from telegram_bot.core.services.model_catalog import ModelCatalog
 from telegram_bot.core.services.picker_store import PickerStore
 from telegram_bot.core.services.tmux_manager import TmuxManager
 from telegram_bot.core.services.topic_config import TopicConfig
@@ -256,6 +257,7 @@ async def _start() -> None:
     dp.include_router(text_router)
 
     dp["session_manager"] = session_manager
+    dp["model_catalog"] = ModelCatalog()
     dp["transcriber"] = transcriber
     dp["forward_batcher"] = forward_batcher
     dp["message_queue"] = message_queue

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
+
 from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -10,6 +12,7 @@ from aiogram.types import (
 )
 
 from telegram_bot.core.messages import t
+from telegram_bot.core.services.model_catalog import ModelList
 from telegram_bot.core.services.resume_listing import SessionEntry
 
 RESUME_PAGE_SIZE = 9
@@ -115,19 +118,38 @@ def engine_keyboard(current_engine: str | None = None) -> InlineKeyboardMarkup:
     )
 
 
-MODEL_PRESETS = {
-    "claude": ("sonnet", "opus", "haiku"),
-    "codex": ("gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex"),
-}
+MODEL_PAGE_SIZE = 8
 
 
-def model_keyboard(engine: str, current: str | None) -> InlineKeyboardMarkup:
-    rows = []
-    for value in (*MODEL_PRESETS[engine], "default"):
-        label = t("ui.model_default") if value == "default" else value
-        if value == (current or "default"):
-            label = f"✓ {label}"
-        rows.append([InlineKeyboardButton(text=label, callback_data=f"model:{engine}:{value}")])
+def model_token(model: str) -> str:
+    """Stay within Telegram's callback limit and keep selections stable across reorders."""
+    return "id:" + sha256(model.encode()).hexdigest()[:24]
+
+
+def model_keyboard(
+    engine: str, current: str | None, choices: ModelList, page: int = 0
+) -> InlineKeyboardMarkup:
+    def button(label: str, action: str) -> InlineKeyboardButton:
+        return InlineKeyboardButton(text=label, callback_data=f"model:{engine}:{action}")
+
+    last = max(0, (len(choices.ids) - 1) // MODEL_PAGE_SIZE)
+    page = min(page, last)
+    start = page * MODEL_PAGE_SIZE
+    rows = [
+        [button(("✓ " if value == current else "") + value, model_token(value))]
+        for value in choices.ids[start : start + MODEL_PAGE_SIZE]
+    ]
+    if last:
+        rows.append(
+            [
+                button("←", f"page:{max(0, page - 1)}"),
+                button(f"{page + 1}/{last + 1}", f"page:{page}"),
+                button("→", f"page:{min(last, page + 1)}"),
+            ]
+        )
+    rows.append([button(("" if current else "✓ ") + t("ui.model_default"), "default")])
+    if choices.source != "presets":
+        rows.append([button(t("ui.model_refresh"), "refresh")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

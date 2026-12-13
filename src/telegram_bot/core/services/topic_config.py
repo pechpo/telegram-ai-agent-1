@@ -41,7 +41,7 @@ _DEFAULT_EXEC_MODE: ExecMode = "subprocess"
 Engine = Literal["claude", "codex"]
 _VALID_ENGINES: set[str] = {"claude", "codex"}
 _DEFAULT_ENGINE: Engine = "claude"
-_MODEL_OVERRIDE_RE = re.compile(r"^[A-Za-z0-9._:-]{1,80}$")
+_MODEL_OVERRIDE_RE = re.compile(r"[A-Za-z0-9._:][A-Za-z0-9._:/-]{0,79}")
 _CORE_PROMPT_MODES: set[str] = {"task", "free"}
 _EXTRA_PROMPT_MODES: set[str] = set()
 
