@@ -284,3 +284,106 @@ async def test_tmux_resume_uses_new_model(runtime, tmp_path, monkeypatch, model)
         assert argv[argv.index("--model") + 1] == model
     else:
         assert "--model" not in argv
+
+
+async def effort(message, value, runtime):
+    command = CommandObject(command="effort", args=value)
+    await commands.handle_effort_command(message, command, *runtime)
+
+
+async def test_effort_picker_and_persistence(runtime, tmp_path):
+    config, tmux, _, _ = runtime
+    assert route_slash_command("/effort max") == "bot"
+    assert "effort" in {cmd.command for cmd in build_bot_commands("en")}
+    message = chat()
+    await effort(message, None, runtime)
+    markup = message.answer.await_args.kwargs["reply_markup"]
+    buttons = [b for row in markup.inline_keyboard for b in row]
+    assert [b.callback_data for b in buttons] == [
+        f"effort:{v}" for v in ("low", "medium", "high", "xhigh", "max", "default")
+    ]
+    callback = MagicMock(message=message, data="effort:high", answer=AsyncMock())
+    await commands.on_effort_click(callback, *runtime)
+    assert "high" in message.edit_text.await_args.args[0]
+    reloaded = TopicConfig(str(tmp_path / "topic_config.json"), str(tmp_path))
+    assert reloaded.get_codex_effort(7, 42) == "high"
+    assert reloaded.get_codex_effort(8, 42) is None
+    assert reloaded.get_codex_effort(7, 43) is None
+    assert reloaded.get_codex_effort(7, None) is None
+    assert config.get_topic(42).model == "legacy"
+    callback.data = "effort:none"
+    await commands.on_effort_click(callback, *runtime)
+    assert config.get_codex_effort(7, 42) == "high"
+    await effort(message, "default", runtime)
+    assert config.get_codex_effort(7, 42) is None
+    tmux.recycle.assert_not_awaited()
+
+
+@pytest.mark.parametrize("session_id", [None, "existing"])
+async def test_private_effort_reaches_codex_exec(runtime, session_id, monkeypatch):
+    config, _, _, sessions = runtime
+    monkeypatch.setattr(
+        "telegram_bot.core.services.providers.CODEX_ADAPTER.binary", lambda: "codex"
+    )
+    monkeypatch.setattr("telegram_bot.core.services.claude.codex_process_env", lambda: {})
+    monkeypatch.setattr(
+        "telegram_bot.core.services.claude.discover_codex_mcp_server_names", lambda *a, **kw: set()
+    )
+    session = sessions._get_session((7, None))
+    session.engine = "codex"
+    session.session_id = session_id
+    await effort(chat(None), "XHIGH", runtime)
+    assert config.get_codex_effort(7, None) == "xhigh"
+    argv = sessions._build_exec_command("test", session).argv
+    assert argv[-1] == "-"
+    index = argv.index('model_reasoning_effort="xhigh"')
+    assert argv[index - 1] == "-c"
+    await effort(chat(None), "default", runtime)
+    assert not any(
+        "model_reasoning_effort" in x for x in sessions._build_exec_command("test", session).argv
+    )
+
+
+async def test_effort_guards_and_tmux_restart(runtime):
+    config, tmux, queue, sessions = runtime
+    tmux.is_active.return_value = True
+    tmux.get_provider_model.return_value = ("codex", "legacy")
+    queue.is_busy.return_value = True
+    await effort(chat(), "low", runtime)
+    queue.is_busy.return_value = False
+    await effort(chat(), "none", runtime)
+    await effort(chat(None), "max", runtime)
+    assert config.get_codex_effort(7, None) is None
+    assert config.get_codex_effort(7, 42) is None
+    tmux.recycle.assert_not_awaited()
+    await effort(chat(), "max", runtime)
+    await effort(chat(), "max", runtime)
+    tmux.recycle.assert_awaited_once_with((7, 42), sessions, model_change=("codex", "legacy"))
+    assert config.get_codex_effort(7, 42) == "max"
+
+
+@pytest.mark.parametrize("provider", ["codex", "claude"])
+async def test_tmux_launch_effort(runtime, tmp_path, monkeypatch, provider):
+    config = runtime[0]
+    assert await config.set_codex_effort(7, 42, "low")
+    manager = TmuxManager(sessions_dir=tmp_path)
+    manager.wire_live_buffer(bot=MagicMock(), topic_config=config)
+    module = "telegram_bot.core.services.tmux_manager"
+    monkeypatch.setattr(module + ".cleanup_tmux_runtime", MagicMock())
+    monkeypatch.setattr(module + ".sanitized_tmux_environment", MagicMock(return_value={}))
+    run = MagicMock(side_effect=RuntimeError("stop before real tmux launch"))
+    monkeypatch.setattr(module + ".subprocess.run", run)
+    with pytest.raises(RuntimeError, match="stop before real tmux launch"):
+        await manager._spawn_tmux(
+            name="test",
+            session_dir=tmp_path,
+            cwd=str(tmp_path),
+            startup_cmd=["env", "-i", provider, "resume", "existing"],
+            channel_key=(7, 42),
+            provider=provider,
+        )
+    argv = run.call_args.args[0]
+    if provider == "codex":
+        assert argv[-2:] == ["-c", 'model_reasoning_effort="low"']
+    else:
+        assert not any("model_reasoning_effort" in x for x in argv)

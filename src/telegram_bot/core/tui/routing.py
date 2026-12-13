@@ -19,6 +19,7 @@ BOT_RESERVED_COMMANDS = frozenset(
         "/clear",
         "/mode",
         "/model",
+        "/effort",
         "/engine",
         "/resume",
         "/kill",

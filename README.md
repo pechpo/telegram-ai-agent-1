@@ -403,6 +403,11 @@ still exists as a legacy alias, but `/clear` is the command shown in the menu.
   model list using the bot's existing Codex home and API credentials. Tap a
   model to select it. If the query fails, tap **Refresh models** to retry.
   Some gateway models may not support Codex. Claude keeps its preset buttons.
+- `/effort` selects Codex reasoning effort for the current chat or topic. Tap a
+  button or send `/effort high`. Supported choices are `low`, `medium`, `high`,
+  `xhigh` and `max`, subject to model support. The choice persists across model
+  changes. `/effort default` restores the CLI setting. Changes apply to the next
+  subprocess turn and restart an idle tmux session, resuming it when possible.
 - `/engine`: forum topics only; choose Claude Code or Codex. Changing engine
   resets the active session.
 - `/codex_update`: update Codex CLI manually. It bypasses the automatic

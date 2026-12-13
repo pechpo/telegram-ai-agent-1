@@ -23,6 +23,7 @@ from telegram_bot.core.services.tmux_spawn import (
     tmux_pane_inherits_disallowed_environment,
 )
 from telegram_bot.core.services.tmux_state import TmuxSessionState, parse_state_entry
+from telegram_bot.core.services.topic_config import codex_effort_args
 from telegram_bot.core.types import ChannelKey
 
 
@@ -290,6 +291,8 @@ def restore_all(
                     model=state.model,
                     session_manager=session_manager,
                 )
+                if state.provider == "codex":
+                    startup_cmd.extend(codex_effort_args(manager.get_topic_config(), channel_key))
                 if not spawn_tmux_sync(
                     name=state.session_name,
                     session_dir=Path(state.session_dir),

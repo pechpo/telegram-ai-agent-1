@@ -38,6 +38,8 @@ ExecMode = Literal["subprocess", "tmux"]
 _VALID_EXEC_MODES: set[str] = {"subprocess", "tmux"}
 _DEFAULT_EXEC_MODE: ExecMode = "subprocess"
 
+CODEX_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
 Engine = Literal["claude", "codex"]
 _VALID_ENGINES: set[str] = {"claude", "codex"}
 _DEFAULT_ENGINE: Engine = "claude"
@@ -123,6 +125,7 @@ class TopicConfig:
         # the same second, leaving the cache stale.
         self._last_mtime: int = 0
         self._topics: dict[int, TopicSettings] = {}
+        self._codex_efforts: dict[str, object] = {}
         self._chat_models: dict[str, object] = {}
         self._routing: dict[str, int] = {}
         # Serializes external writes to topic_config.json. Concurrent with the
@@ -340,9 +343,33 @@ class TopicConfig:
                     logger.warning("Invalid routing value for %r: %r, skipping", key, value)
 
         self._topics = topics
+        efforts = raw.get("codex_efforts")
+        self._codex_efforts = efforts if isinstance(efforts, dict) else {}
         chat_models = raw.get("chat_models")
         self._chat_models = chat_models if isinstance(chat_models, dict) else {}
         self._routing = routing
+
+    @staticmethod
+    def _effort_key(chat_id: int, thread_id: int | None) -> str:
+        return str(chat_id) if thread_id is None else f"{chat_id}:{thread_id}"
+
+    def get_codex_effort(self, chat_id: int, thread_id: int | None) -> str | None:
+        self._maybe_reload()
+        entry = self._codex_efforts.get(self._effort_key(chat_id, thread_id))
+        value = entry.get("effort") if isinstance(entry, dict) else None
+        return value if isinstance(value, str) and value in CODEX_EFFORTS else None
+
+    async def set_codex_effort(
+        self, chat_id: int, thread_id: int | None, effort: str | None
+    ) -> bool:
+        if effort is not None and effort not in CODEX_EFFORTS:
+            return False
+        return await self._update_topic_fields(
+            thread_id=self._effort_key(chat_id, thread_id),
+            section="codex_efforts",
+            values={"effort": effort},
+            log_label="set_codex_effort",
+        )
 
     def get_chat_model(self, chat_id: int, engine: str) -> str | None:
         """Non-topic chats have their own namespace, separate from forum IDs."""
@@ -419,7 +446,7 @@ class TopicConfig:
     async def _update_topic_fields(
         self,
         *,
-        thread_id: int,
+        thread_id: int | str,
         values: dict[str, object],
         log_label: str,
         section: str = "topics",
@@ -464,7 +491,7 @@ class TopicConfig:
                 return False
 
         self._last_mtime = 0
-        logger.info("Set %s for %s id=%d", values, section, thread_id)
+        logger.info("Set %s for %s id=%s", values, section, thread_id)
         return True
 
     async def set_model_override(
@@ -582,3 +609,11 @@ class TopicConfig:
             values={"engine": engine, "model": normalized, "exec_mode": exec_mode},
             log_label="update_engine_model_exec_mode",
         )
+
+
+def codex_effort_args(config: object, key: tuple[int, int | None] | None) -> list[str]:
+    """Pass a channel override to Codex without changing the shared CLI home."""
+    if not isinstance(config, TopicConfig) or key is None:
+        return []
+    effort = config.get_codex_effort(*key)
+    return ["-c", f'model_reasoning_effort="{effort}"'] if effort else []

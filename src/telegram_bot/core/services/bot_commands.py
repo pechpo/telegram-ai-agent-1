@@ -41,6 +41,9 @@ PUBLIC_BOT_COMMANDS: tuple[LocalizedBotCommand, ...] = (
     LocalizedBotCommand("stream", "Выбрать режим ответов", "Choose response mode"),
     LocalizedBotCommand("engine", "Выбрать Claude Code или Codex", "Choose Claude Code or Codex"),
     LocalizedBotCommand("model", "Выбрать модель", "Choose a model"),
+    LocalizedBotCommand(
+        "effort", "Выбрать глубину рассуждений Codex", "Set Codex reasoning effort"
+    ),
     LocalizedBotCommand("codex_update", "Обновить Codex CLI", "Update Codex CLI"),
     LocalizedBotCommand("resume", "Возобновить сохраненную сессию", "Resume a saved session"),
     LocalizedBotCommand("kill", "Остановить tmux-сессию", "Stop the tmux session"),

@@ -119,7 +119,7 @@ from telegram_bot.core.services.tmux_state import (
 from telegram_bot.core.services.tmux_state import (
     peek_saved_session as _peek_saved_session_impl,
 )
-from telegram_bot.core.services.topic_config import Engine, TopicConfig
+from telegram_bot.core.services.topic_config import Engine, TopicConfig, codex_effort_args
 from telegram_bot.core.services.topic_runtime import (
     BotDefaults,
     TopicRuntimeConfig,
@@ -908,6 +908,8 @@ class TmuxManager:
         spawn_start = time.monotonic()
         deadline = spawn_start + _SPAWN_READINESS_BUDGET_SEC
 
+        if provider == "codex":
+            startup_cmd = [*startup_cmd, *codex_effort_args(self._topic_config, channel_key)]
         sanitized_startup = startup_cmd
         if startup_cmd[:2] != ["env", "-i"]:
             sanitized_startup = [*agent_env_prefix(binary=startup_cmd[0]), *startup_cmd]

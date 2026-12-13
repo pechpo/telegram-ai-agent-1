@@ -24,6 +24,7 @@ from telegram_bot.core.keyboards import (
     RESUME_PAGE_SIZE,
     _format_age,
     _format_size,
+    effort_keyboard,
     engine_keyboard,
     exec_mode_keyboard,
     model_keyboard,
@@ -51,6 +52,7 @@ from telegram_bot.core.services.topic_config import (
     _VALID_ENGINES,
     _VALID_EXEC_MODES,
     _VALID_STREAM_MODES,
+    CODEX_EFFORTS,
     Engine,
     TopicConfig,
     _normalize_model,
@@ -853,6 +855,98 @@ async def _change_model(
             logger.exception("Could not restart tmux after model change for %s", key)
             return t("ui.model_restart_failed")
     return None
+
+
+async def _change_effort(
+    key: ChannelKey,
+    value: str,
+    topic_config: TopicConfig,
+    tmux_manager: TmuxManager,
+    message_queue: MessageQueue,
+    session_manager: SessionManager,
+) -> str | None:
+    if value not in (*CODEX_EFFORTS, "default"):
+        return t("ui.effort_invalid")
+    if _model_selection(key, topic_config, session_manager)[0] != "codex":
+        return t("ui.effort_codex")
+    if tmux_manager.is_processing(key) or message_queue.is_busy(key):
+        return t("ui.model_busy")
+    active = tmux_manager.is_active(key)
+    if active:
+        provider, model = tmux_manager.get_provider_model(key)
+        if provider != "codex":
+            return t("ui.effort_codex")
+    effort = None if value == "default" else value
+    if topic_config.get_codex_effort(*key) == effort:
+        return None
+    if not await topic_config.set_codex_effort(*key, effort):
+        return t("ui.effort_failed")
+    if active:
+        try:
+            if not await tmux_manager.recycle(key, session_manager, model_change=("codex", model)):
+                return t("ui.effort_restart")
+        except Exception:
+            logger.exception("Could not restart tmux after effort change for %s", key)
+            return t("ui.effort_restart")
+    return None
+
+
+def _effort_caption(effort: str | None) -> str:
+    return t("ui.effort_picker", effort=effort or t("ui.model_default"))
+
+
+@router.message(Command("effort"))
+async def handle_effort_command(
+    message: Message,
+    command: CommandObject,
+    topic_config: TopicConfig,
+    tmux_manager: TmuxManager,
+    message_queue: MessageQueue,
+    session_manager: SessionManager,
+) -> None:
+    key = channel_key(message)
+    value = (command.args or "").strip().lower()
+    if value:
+        error = await _change_effort(
+            key, value, topic_config, tmux_manager, message_queue, session_manager
+        )
+        if error:
+            await message.answer(error)
+            return
+    elif _model_selection(key, topic_config, session_manager)[0] != "codex":
+        await message.answer(t("ui.effort_codex"))
+        return
+    current = topic_config.get_codex_effort(*key)
+    await message.answer(_effort_caption(current), reply_markup=effort_keyboard(current))
+
+
+@router.callback_query(F.data.startswith("effort:"))
+async def on_effort_click(
+    callback: CallbackQuery,
+    topic_config: TopicConfig,
+    tmux_manager: TmuxManager,
+    message_queue: MessageQueue,
+    session_manager: SessionManager,
+) -> None:
+    message = callback.message
+    await callback.answer()
+    if not callback.data or message is None or isinstance(message, InaccessibleMessage):
+        return
+    key = channel_key(message)
+    error = await _change_effort(
+        key,
+        callback.data.removeprefix("effort:"),
+        topic_config,
+        tmux_manager,
+        message_queue,
+        session_manager,
+    )
+    if error:
+        await message.answer(error)
+        return
+    current = topic_config.get_codex_effort(*key)
+    with contextlib.suppress(TelegramBadRequest):
+        await message.edit_text(_effort_caption(current), reply_markup=effort_keyboard(current))
 
 
 @router.message(Command("model"))

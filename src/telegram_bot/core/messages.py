@@ -136,6 +136,15 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ui.engine_invalid": "Invalid engine",
         "ui.engine_not_in_forum": "⚠️ /engine works only in forum topics",
         "ui.engine_write_failed": "Failed to save engine settings",
+        "ui.effort_picker": (
+            "Codex · Reasoning effort: {effort}\n\n"
+            "Choose a level for this chat or topic, or send /effort high. "
+            "Use /effort default to follow the CLI. Changing levels restarts an idle tmux session."
+        ),
+        "ui.effort_invalid": "Unknown effort. Use /effort to see the available levels.",
+        "ui.effort_codex": "Reasoning effort is available only in Codex chats and topics.",
+        "ui.effort_failed": "Could not save reasoning effort.",
+        "ui.effort_restart": "Effort saved. Could not restart tmux. Try /recycle when idle.",
         "ui.model_default": "CLI default",
         "ui.model_picker": (
             "<b>{engine}</b> · <code>{model}</code>\n\n"
@@ -426,6 +435,15 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ui.engine_invalid": "Неизвестный движок",
         "ui.engine_not_in_forum": "⚠️ /engine работает только внутри форум-топиков",
         "ui.engine_write_failed": "Не удалось сохранить настройки движка",
+        "ui.effort_picker": (
+            "Codex · Глубина рассуждений: {effort}\n\n"
+            "Выберите уровень для чата или темы либо отправьте /effort high. "
+            "Для сброса используйте /effort default. При смене уровня сессия tmux перезапустится."
+        ),
+        "ui.effort_invalid": "Неизвестный уровень. Откройте /effort для выбора.",
+        "ui.effort_codex": "Выбор глубины рассуждений доступен только для Codex.",
+        "ui.effort_failed": "Не удалось сохранить глубину рассуждений.",
+        "ui.effort_restart": "Уровень сохранён. Сбой tmux. После завершения задачи — /recycle.",
         "ui.model_default": "По умолчанию в CLI",
         "ui.model_picker": (
             "<b>{engine}</b> · <code>{model}</code>\n\n"

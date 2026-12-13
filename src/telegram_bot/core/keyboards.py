@@ -14,6 +14,7 @@ from aiogram.types import (
 from telegram_bot.core.messages import t
 from telegram_bot.core.services.model_catalog import ModelList
 from telegram_bot.core.services.resume_listing import SessionEntry
+from telegram_bot.core.services.topic_config import CODEX_EFFORTS
 
 RESUME_PAGE_SIZE = 9
 _RESUME_BUTTONS_PER_ROW = 3
@@ -119,6 +120,16 @@ def engine_keyboard(current_engine: str | None = None) -> InlineKeyboardMarkup:
 
 
 MODEL_PAGE_SIZE = 8
+
+
+def effort_keyboard(current: str | None) -> InlineKeyboardMarkup:
+    buttons = []
+    for value in (*CODEX_EFFORTS, "default"):
+        label = t("ui.model_default") if value == "default" else value
+        if value == (current or "default"):
+            label = "✓ " + label
+        buttons.append(InlineKeyboardButton(text=label, callback_data=f"effort:{value}"))
+    return InlineKeyboardMarkup(inline_keyboard=[buttons[:3], buttons[3:5], buttons[5:]])
 
 
 def model_token(model: str) -> str:

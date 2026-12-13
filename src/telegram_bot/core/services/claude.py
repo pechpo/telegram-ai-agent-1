@@ -56,7 +56,7 @@ from telegram_bot.core.services.providers import (
     claude_binary,
     codex_process_env,
 )
-from telegram_bot.core.services.topic_config import _normalize_model
+from telegram_bot.core.services.topic_config import _normalize_model, codex_effort_args
 from telegram_bot.core.services.topic_runtime import BotDefaults, resolve_topic_runtime_config
 from telegram_bot.core.types import ChannelKey
 
@@ -519,6 +519,7 @@ class SessionManager:
                 str(output_path),
                 "-",
             ]
+        argv[-1:-1] = codex_effort_args(self._topic_config, (session.chat_id, session.thread_id))
         if session.model:
             # Insert before trailing "-" so the stdin marker remains last.
             argv[-1:-1] = ["--model", session.model]
